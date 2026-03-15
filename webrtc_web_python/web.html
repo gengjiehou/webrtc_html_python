@@ -1,0 +1,558 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>WebRTC 对讲 - A用户</title>
+    <style>
+        body {
+            font-family: 'Segoe UI', Arial, sans-serif;
+            padding: 20px;
+            max-width: 600px;
+            margin: 0 auto;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            color: white;
+        }
+        .container {
+            background: rgba(255, 255, 255, 0.95);
+            border-radius: 20px;
+            padding: 30px;
+            box-shadow: 0 20px 60px rgba(0,0,0,0.3);
+            color: #333;
+        }
+        h2 {
+            margin-top: 0;
+            color: #667eea;
+            text-align: center;
+        }
+        button {
+            margin: 5px;
+            padding: 15px 25px;
+            font-size: 16px;
+            cursor: pointer;
+            border: none;
+            border-radius: 50px;
+            font-weight: 600;
+            transition: all 0.3s ease;
+        }
+        button:hover:not(:disabled) {
+            transform: translateY(-2px);
+            box-shadow: 0 5px 15px rgba(0,0,0,0.2);
+        }
+        button:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+        #status {
+            margin-top: 20px;
+            padding: 15px;
+            background: #f8f9fa;
+            border-radius: 12px;
+            font-weight: 500;
+            border-left: 4px solid #667eea;
+        }
+        .online-users {
+            margin: 20px 0;
+            padding: 20px;
+            background: linear-gradient(135deg, #f5f7fa 0%, #c3cfe2 100%);
+            border-radius: 16px;
+            text-align: center;
+            font-size: 18px;
+            font-weight: bold;
+            color: #333;
+        }
+        .debug-panel {
+            margin-top: 20px;
+            padding: 15px;
+            background: #1e1e1e;
+            color: #00ff00;
+            font-family: 'Courier New', monospace;
+            max-height: 150px;
+            overflow-y: auto;
+            font-size: 12px;
+            border-radius: 12px;
+        }
+        .audio-indicator {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            margin: 20px 0;
+        }
+        .mic-icon {
+            font-size: 48px;
+            color: #667eea;
+            animation: pulse 2s infinite;
+        }
+        @keyframes pulse {
+            0% { transform: scale(1); }
+            50% { transform: scale(1.1); }
+            100% { transform: scale(1); }
+        }
+        .input-group {
+            margin: 15px 0;
+        }
+        .input-group input {
+            width: 100%;
+            padding: 12px;
+            border: 2px solid #e0e0e0;
+            border-radius: 50px;
+            font-size: 14px;
+            box-sizing: border-box;
+        }
+        .controls {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: center;
+            gap: 10px;
+        }
+        .volume-meter {
+            width: 100%;
+            height: 20px;
+            background: #e0e0e0;
+            border-radius: 10px;
+            margin: 10px 0;
+            overflow: hidden;
+        }
+        .volume-level {
+            height: 100%;
+            width: 0%;
+            background: linear-gradient(90deg, #48bb78, #667eea);
+            transition: width 0.1s;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h2>🎧 A用户 - 手动模式</h2>
+
+        <div class="online-users" id="onlineUsers">
+            👥 在线用户: <span id="onlineCount" style="font-size: 24px;">0</span>
+            <div id="clientId" style="font-size: 12px; margin-top: 10px; color: #666;"></div>
+        </div>
+
+        <div class="audio-indicator">
+            <div class="mic-icon" id="micIndicator">🎤</div>
+        </div>
+
+        <!-- 音量指示器 -->
+        <div class="volume-meter">
+            <div id="volumeLevel" class="volume-level"></div>
+        </div>
+
+        <div class="call-status" id="callStatus" style="text-align: center; font-size: 14px; color: #888; margin: 10px 0;">
+            等待连接...
+        </div>
+
+        <div class="input-group">
+            <label>信令服务器地址:</label>
+<!--            <input id="wsUrl" value="ws://192.168.110.108:8000/ws" placeholder="ws://服务器IP:8000/ws">-->
+            <input id="wsUrl" value="ws://192.168.1.8:8000/ws" placeholder="ws://服务器IP:8000/ws">
+        </div>
+
+        <div class="controls">
+            <button id="connectBtn" style="background: #667eea; color: white;">🔌 连接服务器</button>
+            <button id="requestCallBtn" disabled style="background: #48bb78; color: white;">📞 请求通话</button>
+            <button id="hangupBtn" disabled style="background: #f56565; color: white;">🛑 结束通话</button>
+            <button id="muteBtn" disabled style="background: #ed8936; color: white;">🔇 静音</button>
+            <button id="clearDebugBtn" style="background: #a0aec0; color: white;">🗑️ 清空调试</button>
+        </div>
+
+        <div id="status">⚪ 未连接</div>
+        <div id="debugPanel" class="debug-panel"></div>
+    </div>
+
+    <script>
+        const connectBtn = document.getElementById('connectBtn');
+        const requestCallBtn = document.getElementById('requestCallBtn');
+        const hangupBtn = document.getElementById('hangupBtn');
+        const muteBtn = document.getElementById('muteBtn');
+        const clearDebugBtn = document.getElementById('clearDebugBtn');
+        const statusDiv = document.getElementById('status');
+        const debugPanel = document.getElementById('debugPanel');
+        const wsUrlInput = document.getElementById('wsUrl');
+        const onlineCountSpan = document.getElementById('onlineCount');
+        const clientIdDiv = document.getElementById('clientId');
+        const callStatusDiv = document.getElementById('callStatus');
+        const micIndicator = document.getElementById('micIndicator');
+        const volumeLevel = document.getElementById('volumeLevel');
+
+        let websocket = null;
+        let audioContext = null;
+        let mediaStream = null;
+        let processor = null;
+        let myClientId = null;
+        let callInProgress = false;
+        let isMuted = false;
+
+        // 音频播放相关
+        let audioWorkletNode = null;
+        let audioQueue = [];
+        const MAX_QUEUE_SIZE = 50;
+        const SAMPLE_RATE = 48000;
+        const BUFFER_SIZE = 4096;
+
+        function debugLog(msg) {
+            const time = new Date().toLocaleTimeString();
+            debugPanel.innerHTML += `<div>[${time}] ${msg}</div>`;
+            debugPanel.scrollTop = debugPanel.scrollHeight;
+            console.log(`[${time}] ${msg}`);
+        }
+
+        function setStatus(text) {
+            statusDiv.innerHTML = text;
+            debugLog(text);
+        }
+
+        function updateMicIndicator() {
+            if (isMuted) {
+                micIndicator.innerHTML = '🔇';
+                micIndicator.style.color = '#f56565';
+                muteBtn.innerHTML = '🎤 取消静音';
+            } else {
+                micIndicator.innerHTML = '🎤';
+                micIndicator.style.color = '#667eea';
+                muteBtn.innerHTML = '🔇 静音';
+            }
+        }
+
+        function updateVolume(volume) {
+            // 音量范围0-100
+            const percent = Math.min(100, volume);
+            volumeLevel.style.width = percent + '%';
+        }
+
+        clearDebugBtn.onclick = () => {
+            debugPanel.innerHTML = '';
+        };
+
+        // 静音切换
+        muteBtn.onclick = () => {
+            isMuted = !isMuted;
+            updateMicIndicator();
+            debugLog(isMuted ? "麦克风已静音" : "麦克风已取消静音");
+        };
+
+        // 初始化音频播放
+        async function initAudioPlayback() {
+            if (!audioContext) {
+                audioContext = new (window.AudioContext || window.webkitAudioContext)({
+                    sampleRate: SAMPLE_RATE
+                });
+
+                // 创建增益节点用于音量控制
+                const gainNode = audioContext.createGain();
+                gainNode.gain.value = 1.0;
+                gainNode.connect(audioContext.destination);
+
+                // 启动音频播放循环
+                function playAudioLoop() {
+                    if (audioQueue.length > 0 && audioContext.state === 'running') {
+                        const audioData = audioQueue.shift();
+
+                        // 转换为Float32Array
+                        const int16Data = new Int16Array(audioData);
+                        const float32Data = new Float32Array(int16Data.length);
+
+                        // 计算音量用于显示
+                        let sum = 0;
+                        for (let i = 0; i < int16Data.length; i++) {
+                            float32Data[i] = int16Data[i] / 32768;
+                            sum += Math.abs(int16Data[i]);
+                        }
+                        const avgVolume = sum / int16Data.length / 327.68; // 0-100
+                        updateVolume(avgVolume);
+
+                        // 创建音频缓冲区
+                        const audioBuffer = audioContext.createBuffer(1, float32Data.length, SAMPLE_RATE);
+                        audioBuffer.copyToChannel(float32Data, 0);
+
+                        // 播放音频
+                        const source = audioContext.createBufferSource();
+                        source.buffer = audioBuffer;
+                        source.connect(gainNode);
+                        source.start();
+                    }
+
+                    requestAnimationFrame(playAudioLoop);
+                }
+
+                // 启动播放循环
+                playAudioLoop();
+
+                debugLog("音频播放系统初始化完成");
+            }
+
+            // 尝试自动启动音频上下文
+            if (audioContext.state === 'suspended') {
+                await audioContext.resume();
+                debugLog("音频上下文已启动");
+            }
+        }
+
+        // 接收音频数据
+        window.receiveAudio = (base64Data) => {
+            try {
+                const binaryString = atob(base64Data);
+                const bytes = new Uint8Array(binaryString.length);
+                for (let i = 0; i < binaryString.length; i++) {
+                    bytes[i] = binaryString.charCodeAt(i);
+                }
+
+                // 限制队列大小
+                if (audioQueue.length < MAX_QUEUE_SIZE) {
+                    audioQueue.push(bytes.buffer);
+                } else {
+                    debugLog("音频队列已满，丢弃旧数据");
+                    audioQueue.shift();
+                    audioQueue.push(bytes.buffer);
+                }
+            } catch (e) {
+                debugLog(`音频解码错误: ${e}`);
+            }
+        };
+
+        async function initAudio() {
+            try {
+                setStatus("🎤 请求麦克风权限...");
+
+                mediaStream = await navigator.mediaDevices.getUserMedia({
+                    audio: {
+                        echoCancellation: true,
+                        noiseSuppression: true,
+                        autoGainControl: true,
+                        sampleRate: SAMPLE_RATE,
+                        channelCount: 1
+                    },
+                    video: false
+                });
+
+                debugLog("✅ 麦克风权限获取成功");
+
+                // 初始化音频播放
+                await initAudioPlayback();
+
+                if (!audioContext) {
+                    audioContext = new (window.AudioContext || window.webkitAudioContext)({
+                        sampleRate: SAMPLE_RATE
+                    });
+                }
+
+                const source = audioContext.createMediaStreamSource(mediaStream);
+                processor = audioContext.createScriptProcessor(BUFFER_SIZE, 1, 1);
+
+                processor.onaudioprocess = (event) => {
+                    // 只有在通话中且未静音时才发送音频
+                    if (callInProgress && !isMuted && websocket?.readyState === WebSocket.OPEN) {
+                        const inputData = event.inputBuffer.getChannelData(0);
+
+                        // 转换为16位整数
+                        const int16Data = new Int16Array(inputData.length);
+                        for (let i = 0; i < inputData.length; i++) {
+                            int16Data[i] = Math.max(-32768, Math.min(32767, inputData[i] * 32768));
+                        }
+
+                        // 转换为Base64
+                        const bytes = new Uint8Array(int16Data.buffer);
+                        let binary = '';
+                        for (let i = 0; i < bytes.length; i++) {
+                            binary += String.fromCharCode(bytes[i]);
+                        }
+                        const base64Data = btoa(binary);
+
+                        websocket.send(JSON.stringify({
+                            type: 'audio_data',
+                            data: base64Data
+                        }));
+                    }
+                };
+
+                source.connect(processor);
+                processor.connect(audioContext.destination);
+
+                return true;
+            } catch (err) {
+                setStatus(`❌ 初始化音频失败: ${err.message}`);
+                return false;
+            }
+        }
+
+        connectBtn.onclick = async () => {
+            const url = wsUrlInput.value.trim();
+            if (!url) {
+                alert('请输入信令服务器地址');
+                return;
+            }
+
+            try {
+                if (!mediaStream) {
+                    const success = await initAudio();
+                    if (!success) return;
+                }
+
+                debugLog(`连接信令服务器: ${url}`);
+                websocket = new WebSocket(url);
+
+                websocket.onopen = () => {
+                    setStatus("✅ 信令服务器已连接");
+                    connectBtn.disabled = true;
+                    wsUrlInput.disabled = true;
+                    requestCallBtn.disabled = false;
+                    callStatusDiv.innerHTML = "⏳ 等待B用户...";
+
+                    // 确保音频上下文已启动
+                    if (audioContext && audioContext.state === 'suspended') {
+                        audioContext.resume().then(() => {
+                            debugLog("音频上下文已启动");
+                        });
+                    }
+                };
+
+                websocket.onmessage = (event) => {
+                    const data = JSON.parse(event.data);
+                    debugLog(`收到消息: ${data.type}`);
+
+                    switch (data.type) {
+                        case 'welcome':
+                            myClientId = data.clientId;
+                            clientIdDiv.innerHTML = `A用户ID: ${myClientId}`;
+                            onlineCountSpan.textContent = data.onlineCount;
+                            break;
+
+                        case 'online_count':
+                            onlineCountSpan.textContent = data.count;
+                            break;
+
+                        case 'call_accepted':
+                            debugLog(`通话被接受`);
+                            callInProgress = true;
+
+                            requestCallBtn.disabled = true;
+                            hangupBtn.disabled = false;
+                            muteBtn.disabled = false;
+                            callStatusDiv.innerHTML = "📞 通话中...";
+                            setStatus("✅ 通话已建立");
+
+                            // 确保音频上下文正在运行
+                            if (audioContext && audioContext.state !== 'running') {
+                                audioContext.resume();
+                            }
+                            break;
+
+                        case 'audio_data':
+                            if (window.receiveAudio) {
+                                window.receiveAudio(data.data);
+                            }
+                            break;
+
+                        case 'hangup':
+                        case 'peer_disconnected':
+                            debugLog("对方挂断");
+                            endCall();
+                            setStatus("通话结束");
+                            break;
+                    }
+                };
+
+                websocket.onclose = () => {
+                    setStatus("⚪ 连接已关闭");
+                    connectBtn.disabled = false;
+                    wsUrlInput.disabled = false;
+                    requestCallBtn.disabled = true;
+                    hangupBtn.disabled = true;
+                    muteBtn.disabled = true;
+                    websocket = null;
+                    onlineCountSpan.textContent = '0';
+                    callStatusDiv.innerHTML = "等待连接...";
+                    callInProgress = false;
+
+                    // 清空音频队列
+                    audioQueue = [];
+
+                    // 重置静音状态
+                    if (isMuted) {
+                        isMuted = false;
+                        updateMicIndicator();
+                    }
+
+                    // 重置音量显示
+                    updateVolume(0);
+                };
+
+            } catch (err) {
+                setStatus(`❌ 连接失败: ${err.message}`);
+            }
+        };
+
+        requestCallBtn.onclick = () => {
+            if (websocket?.readyState === WebSocket.OPEN) {
+                debugLog("发起通话请求");
+
+                websocket.send(JSON.stringify({
+                    type: 'request_call'
+                }));
+
+                setStatus("⏳ 正在请求通话...");
+                callStatusDiv.innerHTML = "⏳ 等待B用户接听...";
+            }
+        };
+
+        function endCall() {
+            callInProgress = false;
+
+            if (websocket?.readyState === WebSocket.OPEN) {
+                websocket.send(JSON.stringify({
+                    type: 'hangup'
+                }));
+            }
+
+            requestCallBtn.disabled = !websocket;
+            hangupBtn.disabled = true;
+            muteBtn.disabled = true;
+
+            // 清空音频队列
+            audioQueue = [];
+
+            // 重置音量显示
+            updateVolume(0);
+
+            // 重置静音状态
+            if (isMuted) {
+                isMuted = false;
+                updateMicIndicator();
+            }
+
+            debugLog("通话已结束");
+            callStatusDiv.innerHTML = "通话结束";
+        }
+
+        hangupBtn.onclick = endCall;
+
+        // 初始化麦克风指示器
+        updateMicIndicator();
+
+        window.addEventListener('beforeunload', () => {
+            if (processor) {
+                processor.disconnect();
+            }
+            if (audioContext) {
+                audioContext.close();
+            }
+            if (mediaStream) {
+                mediaStream.getTracks().forEach(track => track.stop());
+            }
+            if (websocket) {
+                websocket.close();
+            }
+        });
+
+        // 页面加载时预初始化音频
+        document.addEventListener('click', async () => {
+            if (audioContext && audioContext.state === 'suspended') {
+                await audioContext.resume();
+                debugLog("音频上下文已通过用户点击启动");
+            }
+        }, { once: true });
+    </script>
+</body>
+</html>

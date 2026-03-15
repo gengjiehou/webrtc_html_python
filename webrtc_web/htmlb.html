@@ -1,0 +1,553 @@
+<!doctype html>
+<html>
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>WebRTC 对讲 - B用户自动接听</title>
+    <style>
+        body {
+            font-family: 'Segoe UI', Arial, sans-serif;
+            padding: 20px;
+            max-width: 600px;
+            margin: 0 auto;
+            background: linear-gradient(135deg, #f56565 0%, #c53030 100%);
+            min-height: 100vh;
+            color: white;
+        }
+        .container {
+            background: rgba(255, 255, 255, 0.95);
+            border-radius: 20px;
+            padding: 30px;
+            box-shadow: 0 20px 60px rgba(0,0,0,0.3);
+            color: #333;
+        }
+        h2 {
+            margin-top: 0;
+            color: #f56565;
+            text-align: center;
+        }
+        .auto-badge {
+            display: inline-block;
+            padding: 5px 15px;
+            border-radius: 20px;
+            background: #f56565;
+            color: white;
+            font-weight: bold;
+            margin-left: 10px;
+            font-size: 14px;
+        }
+        .auto-mode-indicator {
+            text-align: center;
+            padding: 15px;
+            background: #f56565;
+            color: white;
+            border-radius: 10px;
+            margin: 10px 0;
+            font-size: 16px;
+            font-weight: bold;
+        }
+        .online-users {
+            margin: 20px 0;
+            padding: 20px;
+            background: linear-gradient(135deg, #f5f7fa 0%, #c3cfe2 100%);
+            border-radius: 16px;
+            text-align: center;
+            font-size: 18px;
+            font-weight: bold;
+            color: #333;
+        }
+        .debug-panel {
+            margin-top: 20px;
+            padding: 15px;
+            background: #1e1e1e;
+            color: #00ff00;
+            font-family: 'Courier New', monospace;
+            max-height: 200px;
+            overflow-y: auto;
+            font-size: 12px;
+            border-radius: 12px;
+        }
+        .audio-indicator {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            margin: 20px 0;
+        }
+        .mic-icon {
+            font-size: 48px;
+            color: #f56565;
+            animation: pulse 2s infinite;
+        }
+        @keyframes pulse {
+            0% { transform: scale(1); }
+            50% { transform: scale(1.1); }
+            100% { transform: scale(1); }
+        }
+        .call-status {
+            text-align: center;
+            font-size: 16px;
+            margin: 10px 0;
+            padding: 10px;
+            background: #f0f0f0;
+            border-radius: 10px;
+        }
+        .input-group {
+            margin: 15px 0;
+        }
+        .input-group input {
+            width: 100%;
+            padding: 12px;
+            border: 2px solid #e0e0e0;
+            border-radius: 50px;
+            font-size: 14px;
+            box-sizing: border-box;
+        }
+        .input-group input:focus {
+            outline: none;
+            border-color: #f56565;
+        }
+        .input-group label {
+            display: block;
+            margin-bottom: 8px;
+            font-weight: 600;
+            color: #555;
+        }
+        button {
+            margin: 5px;
+            padding: 12px 20px;
+            font-size: 14px;
+            cursor: pointer;
+            border: none;
+            border-radius: 50px;
+            font-weight: 600;
+            transition: all 0.3s ease;
+        }
+        button:hover:not(:disabled) {
+            transform: translateY(-2px);
+            box-shadow: 0 5px 15px rgba(0,0,0,0.2);
+        }
+        button:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+        .controls {
+            margin: 20px 0;
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: center;
+            gap: 10px;
+        }
+        #status {
+            margin-top: 20px;
+            padding: 15px;
+            background: #f8f9fa;
+            border-radius: 12px;
+            font-weight: 500;
+            border-left: 4px solid #f56565;
+        }
+        .instruction-box {
+            background: #e8f5e9;
+            padding: 15px;
+            border-radius: 10px;
+            margin: 15px 0;
+            color: #2e7d32;
+            font-size: 14px;
+            border-left: 4px solid #4caf50;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h2>🎧 B用户 - 自动接听模式 <span class="auto-badge">自动</span></h2>
+
+        <div class="instruction-box">
+            <strong>📢 使用说明：</strong><br>
+            1. 确保A用户已打开A用户页面<br>
+            2. B用户打开此页面后会自动连接<br>
+            3. 等待A用户点击"请求通话"按钮<br>
+            4. B用户会自动接听，无需任何操作
+        </div>
+
+        <div class="auto-mode-indicator" id="autoModeIndicator">
+            🤖 正在初始化...
+        </div>
+
+        <div class="online-users" id="onlineUsers">
+            👥 在线用户: <span id="onlineCount" style="font-size: 24px;">0</span>
+            <div id="clientId" style="font-size: 12px; margin-top: 10px; color: #666;"></div>
+        </div>
+
+        <div class="audio-indicator">
+            <div class="mic-icon" id="micIndicator">🎤</div>
+        </div>
+
+        <div class="call-status" id="callStatus">
+            ⏳ 等待A用户呼叫...
+        </div>
+
+        <div class="input-group">
+            <label>信令服务器地址:</label>
+            <input id="wsUrl" value="ws://192.168.110.29:8000/ws" placeholder="ws://服务器IP:8000/ws">
+        </div>
+
+        <div class="controls">
+            <button id="reconnectBtn" style="background: #4a5568; color: white;">🔄 手动重连</button>
+            <button id="hangupBtn" disabled style="background: #f56565; color: white;">🛑 结束通话</button>
+            <button id="toggleAudioBtn" disabled style="background: #ed8936; color: white;">🔇 静音</button>
+            <button id="clearDebugBtn" style="background: #a0aec0; color: white;">🗑️ 清空调试</button>
+        </div>
+
+        <div id="status">⚪ 正在初始化...</div>
+        <div id="debugPanel" class="debug-panel"></div>
+    </div>
+
+    <script>
+        // DOM元素
+        const reconnectBtn = document.getElementById('reconnectBtn');
+        const hangupBtn = document.getElementById('hangupBtn');
+        const toggleAudioBtn = document.getElementById('toggleAudioBtn');
+        const clearDebugBtn = document.getElementById('clearDebugBtn');
+        const statusDiv = document.getElementById('status');
+        const debugPanel = document.getElementById('debugPanel');
+        const wsUrlInput = document.getElementById('wsUrl');
+        const onlineCountSpan = document.getElementById('onlineCount');
+        const clientIdDiv = document.getElementById('clientId');
+        const callStatusDiv = document.getElementById('callStatus');
+        const micIndicator = document.getElementById('micIndicator');
+        const autoModeIndicator = document.getElementById('autoModeIndicator');
+
+        // 状态变量
+        let signalingWs = null;
+        let peerConnection = null;
+        let localStream = null;
+        let isAudioMuted = false;
+        let iceCandidatesQueue = [];
+        let myClientId = null;
+        let remoteClientId = null;
+        let callInProgress = false;
+        let autoReconnectTimer = null;
+
+        // 配置
+        const configuration = {
+            iceServers: [],
+            iceCandidatePoolSize: 0,
+            bundlePolicy: 'max-bundle',
+            rtcpMuxPolicy: 'require'
+        };
+
+        // 页面加载后自动连接
+        window.onload = () => {
+            debugLog("🤖 B用户自动模式启动");
+            setTimeout(autoConnectToServer, 500);
+        };
+
+        function debugLog(msg) {
+            const time = new Date().toLocaleTimeString();
+            debugPanel.innerHTML += `<div>[${time}] ${msg}</div>`;
+            debugPanel.scrollTop = debugPanel.scrollHeight;
+            console.log(`[${time}] ${msg}`);
+        }
+
+        function setStatus(text, isError = false) {
+            statusDiv.innerHTML = text;
+            statusDiv.className = isError ? 'error' : '';
+            debugLog(text);
+        }
+
+        // 更新麦克风状态
+        function updateMicIndicator() {
+            micIndicator.innerHTML = isAudioMuted ? '🔇' : '🎤';
+            micIndicator.style.color = isAudioMuted ? '#f56565' : '#48bb78';
+        }
+
+        // 清空调试面板
+        clearDebugBtn.onclick = () => {
+            debugPanel.innerHTML = '';
+        };
+
+        // 手动重连
+        reconnectBtn.onclick = () => {
+            if (signalingWs) signalingWs.close();
+            if (autoReconnectTimer) clearTimeout(autoReconnectTimer);
+            autoConnectToServer();
+        };
+
+        // 自动连接服务器
+        async function autoConnectToServer() {
+            const url = wsUrlInput.value.trim();
+            if (!url) {
+                alert('请输入信令服务器地址');
+                return;
+            }
+
+            try {
+                setStatus("🔄 B用户自动连接中...");
+                autoModeIndicator.innerHTML = "🤖 正在连接服务器...";
+
+                // 获取本地音频
+                if (!localStream) {
+                    const success = await initLocalStream();
+                    if (!success) return;
+                }
+
+                // 连接WebSocket
+                debugLog(`B用户连接信令服务器: ${url}`);
+                signalingWs = new WebSocket(url);
+
+                signalingWs.onopen = () => {
+                    setStatus("✅ 信令服务器已连接");
+                    autoModeIndicator.innerHTML = "🤖 已连接 - 等待A用户呼叫...";
+                    wsUrlInput.disabled = true;
+                    callStatusDiv.innerHTML = "⏳ 等待A用户呼叫...";
+                    debugLog("B用户已就绪，自动接听模式已激活");
+                };
+
+                setupWebSocketHandlers();
+
+                signalingWs.onclose = () => {
+                    setStatus("⚪ 连接断开，5秒后自动重连...");
+                    autoModeIndicator.innerHTML = "🤖 连接断开 - 正在重连...";
+                    wsUrlInput.disabled = false;
+
+                    if (autoReconnectTimer) clearTimeout(autoReconnectTimer);
+                    autoReconnectTimer = setTimeout(autoConnectToServer, 5000);
+                };
+
+                signalingWs.onerror = () => {
+                    debugLog("WebSocket连接错误");
+                };
+
+            } catch (err) {
+                setStatus(`❌ 连接失败: ${err.message}`, true);
+                autoModeIndicator.innerHTML = "🤖 连接失败 - 点击手动重连";
+            }
+        }
+
+        // 初始化本地音频流
+        async function initLocalStream() {
+            try {
+                setStatus("🎤 请求麦克风权限...");
+                localStream = await navigator.mediaDevices.getUserMedia({
+                    audio: {
+                        echoCancellation: true,
+                        noiseSuppression: true,
+                        autoGainControl: true
+                    },
+                    video: false
+                });
+                debugLog("✅ 本地音频获取成功");
+                return true;
+            } catch (err) {
+                setStatus(`❌ 获取麦克风失败: ${err.message}`, true);
+                return false;
+            }
+        }
+
+        // 创建RTCPeerConnection
+        function createPeerConnection() {
+            if (peerConnection) peerConnection.close();
+
+            peerConnection = new RTCPeerConnection(configuration);
+            debugLog("创建RTCPeerConnection");
+
+            if (localStream) {
+                localStream.getAudioTracks().forEach(track => {
+                    peerConnection.addTrack(track, localStream);
+                });
+            }
+
+            peerConnection.onicecandidate = (event) => {
+                if (event.candidate && signalingWs?.readyState === WebSocket.OPEN) {
+                    signalingWs.send(JSON.stringify({
+                        type: 'candidate',
+                        candidate: event.candidate.candidate,
+                        sdpMid: event.candidate.sdpMid,
+                        sdpMLineIndex: event.candidate.sdpMLineIndex
+                    }));
+                }
+            };
+
+            peerConnection.onconnectionstatechange = () => {
+                debugLog(`连接状态: ${peerConnection.connectionState}`);
+                if (peerConnection.connectionState === 'connected') {
+                    setStatus("✅ 音频连接已建立");
+                    callInProgress = true;
+                    callStatusDiv.innerHTML = "📞 通话中...";
+                    autoModeIndicator.innerHTML = "🤖 通话中";
+                } else if (peerConnection.connectionState === 'closed') {
+                    callInProgress = false;
+                    callStatusDiv.innerHTML = "⏳ 等待A用户呼叫...";
+                    autoModeIndicator.innerHTML = "🤖 已连接 - 等待A用户呼叫...";
+                }
+            };
+
+            peerConnection.ontrack = (event) => {
+                debugLog("收到远程音频轨道");
+                if (event.track.kind === 'audio') {
+                    const remoteAudio = new Audio();
+                    remoteAudio.srcObject = event.streams[0];
+                    remoteAudio.autoplay = true;
+                    remoteAudio.play().catch(e => debugLog(`自动播放失败: ${e.message}`));
+                    callStatusDiv.innerHTML = "🔊 通话中";
+                }
+            };
+
+            return peerConnection;
+        }
+
+        // 设置WebSocket消息处理器
+        function setupWebSocketHandlers() {
+            signalingWs.onmessage = async (event) => {
+                const data = JSON.parse(event.data);
+                debugLog(`收到信令: ${data.type}`);
+
+                switch (data.type) {
+                    case 'welcome':
+                        myClientId = data.clientId;
+                        clientIdDiv.innerHTML = `B用户ID: ${myClientId}`;
+                        onlineCountSpan.textContent = data.onlineCount;
+                        break;
+
+                    case 'online_count':
+                        onlineCountSpan.textContent = data.count;
+                        break;
+
+                    case 'incoming_call':
+                        debugLog(`📞 收到A用户 ${data.fromId} 的通话请求`);
+
+                        // 自动接受通话
+                        debugLog("🤖 自动接受通话请求");
+                        remoteClientId = data.fromId;
+
+                        if (!peerConnection) {
+                            peerConnection = createPeerConnection();
+                        }
+
+                        signalingWs.send(JSON.stringify({
+                            type: 'accept_call',
+                            fromId: data.fromId
+                        }));
+
+                        callStatusDiv.innerHTML = "⏳ 正在建立连接...";
+                        autoModeIndicator.innerHTML = "🤖 接受通话中...";
+                        break;
+
+                    case 'offer':
+                        debugLog("收到Offer");
+                        remoteClientId = data.fromId;
+
+                        if (!peerConnection) {
+                            peerConnection = createPeerConnection();
+                        }
+
+                        try {
+                            await peerConnection.setRemoteDescription(
+                                new RTCSessionDescription({ type: 'offer', sdp: data.sdp })
+                            );
+
+                            const answer = await peerConnection.createAnswer();
+                            await peerConnection.setLocalDescription(answer);
+
+                            signalingWs.send(JSON.stringify({
+                                type: 'answer',
+                                sdp: answer.sdp
+                            }));
+
+                            hangupBtn.disabled = false;
+                            toggleAudioBtn.disabled = false;
+
+                            while (iceCandidatesQueue.length) {
+                                await peerConnection.addIceCandidate(new RTCIceCandidate(iceCandidatesQueue.shift()));
+                            }
+                        } catch (err) {
+                            debugLog(`处理Offer失败: ${err.message}`, 'error');
+                        }
+                        break;
+
+                    case 'answer':
+                        debugLog("收到Answer");
+                        if (peerConnection?.signalingState === 'have-local-offer') {
+                            await peerConnection.setRemoteDescription(
+                                new RTCSessionDescription({ type: 'answer', sdp: data.sdp })
+                            );
+                            while (iceCandidatesQueue.length) {
+                                await peerConnection.addIceCandidate(new RTCIceCandidate(iceCandidatesQueue.shift()));
+                            }
+                        }
+                        break;
+
+                    case 'candidate':
+                        if (peerConnection?.remoteDescription) {
+                            await peerConnection.addIceCandidate(new RTCIceCandidate(data));
+                        } else {
+                            iceCandidatesQueue.push(data);
+                        }
+                        break;
+
+                    case 'hangup':
+                    case 'peer_disconnected':
+                        debugLog("对方挂断");
+                        endCall();
+                        setStatus("通话结束");
+                        autoModeIndicator.innerHTML = "🤖 已连接 - 等待A用户呼叫...";
+                        break;
+                }
+            };
+        }
+
+        // 结束通话
+        function endCall() {
+            if (peerConnection) {
+                peerConnection.close();
+                peerConnection = null;
+            }
+
+            iceCandidatesQueue = [];
+            callInProgress = false;
+            remoteClientId = null;
+
+            if (signalingWs?.readyState === WebSocket.OPEN) {
+                signalingWs.send(JSON.stringify({ type: 'hangup' }));
+            }
+
+            hangupBtn.disabled = true;
+            toggleAudioBtn.disabled = true;
+
+            if (isAudioMuted) {
+                isAudioMuted = false;
+                toggleAudioBtn.textContent = "🔇 静音";
+                updateMicIndicator();
+            }
+
+            callStatusDiv.innerHTML = "等待A用户呼叫...";
+        }
+
+        hangupBtn.onclick = endCall;
+
+        toggleAudioBtn.onclick = () => {
+            if (localStream) {
+                localStream.getAudioTracks().forEach(track => {
+                    track.enabled = isAudioMuted;
+                });
+                isAudioMuted = !isAudioMuted;
+                toggleAudioBtn.textContent = isAudioMuted ? "🎤 取消静音" : "🔇 静音";
+                updateMicIndicator();
+            }
+        };
+
+        // 初始化
+        updateMicIndicator();
+
+        // 清理
+        window.addEventListener('beforeunload', () => {
+            if (peerConnection) peerConnection.close();
+            if (localStream) localStream.getTracks().forEach(track => track.stop());
+            if (signalingWs) signalingWs.close();
+            if (autoReconnectTimer) clearTimeout(autoReconnectTimer);
+        });
+    </script>
+</body>
+</html>
+
+
+<!--B用户自动连接，可用-->
